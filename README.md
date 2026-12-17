@@ -181,6 +181,52 @@ teaches hptui how to read one. There are two kinds:
   of at all. The file *replaces* the help, so it goes stale when the program
   changes.
 
+### The parser editor (no TOML to type)
+
+```shell
+hptui parser --edit mytool              # edits the installed parser; Ctrl-S and `hptui mytool` uses it
+hptui parser --edit mytool.toml         # edit a file instead (-o other.toml saves a copy)
+hptui parser --edit git commit          # a subcommand's page
+```
+
+The screen has two bordered panels. The top one is `mytool --help` exactly as
+the program prints it, for reference: it scrolls to the entry under the cursor,
+and flags that hptui didn't find are marked with `?` and shown in red. `Ctrl-P`
+moves between the panels (or click one, in the Textual frontend).
+
+The bottom panel is the editor. It lists everything hptui reads from the help, in
+tabs for options, arguments, subcommands and examples. Press `Enter` on an entry and fill
+in what it *should* be: its flags, value name, whether the value is optional,
+its description. The form previews how hptui will list it and the exact lines it
+puts in the file. Only what differs from the help is written, and the file is
+checked before it's saved, so a typo can't break it.
+
+| Key        | In the list                                                   |
+|------------|---------------------------------------------------------------|
+| `Enter`    | correct the entry (a form)                                    |
+| `a`        | add an entry the help doesn't show                            |
+| `d`        | hide / show it (deletes one you added)                        |
+| `u`        | back to what the help says                                    |
+| `s`        | split spellings lumped into one entry (`--since DATE, --until DATE`) |
+| `/`        | filter                                                        |
+| `[` `]` `1`-`6` | tabs: Options, Arguments, Subcommands, Examples, Settings, File |
+| `Ctrl-S`   | save                                                          |
+| `q`        | quit (asks again if there are unsaved changes)               |
+
+| Key        | In the help panel                                             |
+|------------|---------------------------------------------------------------|
+| `m` / `M`  | next / previous line with a flag hptui missed                 |
+| `a`        | add the missed flag on this line (the form comes pre-filled)  |
+| `y`        | with a form open: copy this line's text into the focused field (again: the next line) |
+| `Enter`    | go to the entry this line gives                               |
+| `/`, `n`/`N` | search the help, next / previous match                      |
+
+In a form, `Tab`/arrows move between fields, `Space` toggles a yes/no or
+choice, `Enter` applies and `Esc` cancels. The Settings tab has the file-wide
+value style (`--name VALUE` vs `--name=VALUE`) and the File tab shows the TOML
+that will be written. The editor rewrites the file, so hand-written comments in
+it aren't kept.
+
 ### `.toml`: corrections
 
 ```toml

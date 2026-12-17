@@ -37,6 +37,7 @@ _STYLES = {
     "uncheck": "#6272a4", "time": "#6272a4", "dim": "#6272a4", "match": "bold #282a36 on #f1fa8c",
     "section": "bold #ff79c6", "key": "bold #f1fa8c", "accent": "bold #8be9fd", "label": "#8be9fd",
     "title": "bold #f1fa8c", "arg": "#ffb86c", "tab": "bold #282a36 on #bd93f9",
+    "frame": "#ff79c6", "frame_dim": "#565b73",
 }
 STYLE = {k: Style.parse(v) for k, v in _STYLES.items()}
 CURSOR = Style(bgcolor="#44475a", bold=True)  # Dracula "current line"
@@ -471,3 +472,90 @@ def run(
                     positionals=positionals)
     HptuiApp(s).run()
     return s
+
+
+class EditorView(Widget):
+    """The whole parser editor screen, drawn from Editor.render."""
+
+    DEFAULT_CSS = "EditorView { height: 1fr; }"
+
+    def render(self) -> Text:
+        ed = self.app.editor  # type: ignore[attr-defined]
+        width, height = self.size.width, self.size.height
+        rows, cursor = ed.render(width, height)
+        out = Text(no_wrap=True, overflow="crop")
+        for y, cells in enumerate(rows):
+            line = Text()
+            for chunk, kind, highlight in cells:
+                line.append(chunk, style(kind, highlight))
+            line.truncate(width)
+            if cursor is not None and cursor[0] == y:
+                col = cursor[1]
+                if col >= len(line):
+                    line.append(" " * (col - len(line) + 1))
+                line.stylize("reverse", col, col + 1)
+            out.append_text(line)
+            if y < len(rows) - 1:
+                out.append("\n")
+        return out
+
+
+class EditorApp(App):
+    ENABLE_COMMAND_PALETTE = False
+    BINDINGS = [
+        Binding("ctrl+c", "interrupt", show=False, priority=True),
+        Binding("ctrl+q", "interrupt", show=False, priority=True),
+    ]
+
+    def __init__(self, editor) -> None:
+        super().__init__()
+        self.editor = editor
+
+    def compose(self) -> ComposeResult:
+        yield EditorView()
+
+    def on_mount(self) -> None:
+        self.theme = "dracula"
+
+    def _send(self, key) -> None:
+        self.editor.handle(key)
+        if self.editor.done:
+            self.exit()
+        else:
+            self.query_one(EditorView).refresh()
+
+    def on_key(self, event: events.Key) -> None:
+        key = translate(event)
+        if key is None:
+            return
+        event.stop()
+        event.prevent_default()
+        self._send(key)
+
+    def on_paste(self, event: events.Paste) -> None:
+        if not self.editor.typing:
+            return
+        for ch in event.text.replace("\r", "").replace("\n", " "):
+            if ch.isprintable():
+                self.editor.handle(ch)
+        self.query_one(EditorView).refresh()
+
+    def on_click(self, event: events.Click) -> None:
+        self.editor.click(event.x, event.y)
+        self.query_one(EditorView).refresh()
+
+    def on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
+        self.editor.wheel(event.y, 1)
+        self.query_one(EditorView).refresh()
+
+    def on_mouse_scroll_up(self, event: events.MouseScrollUp) -> None:
+        self.editor.wheel(event.y, -1)
+        self.query_one(EditorView).refresh()
+
+    def action_interrupt(self) -> None:
+        self._send("\x03")
+
+
+def run_editor(editor) -> None:
+    """Show a parser_editor.Editor until it's done."""
+    EditorApp(editor).run()

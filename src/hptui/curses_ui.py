@@ -32,6 +32,8 @@ PALETTE = {
     "label": (117, curses.COLOR_CYAN, 0),
     "title": (228, curses.COLOR_YELLOW, curses.A_BOLD),
     "tab": (228, curses.COLOR_YELLOW, curses.A_BOLD | curses.A_REVERSE),  # the tab on screen
+    "frame": (212, curses.COLOR_MAGENTA, 0),  # the focused panel's border
+    "frame_dim": (60, None, 0),
 }
 _BOLD_WITHOUT_COLOUR = {"program", "flag", "check", "section", "key", "accent", "op"}
 CURSOR_BG_256 = 237  # dark grey bar behind the highlighted row
@@ -319,3 +321,34 @@ def run(
 
     curses.wrapper(main)
     return s
+
+
+def run_editor(ed) -> None:
+    """Show a parser_editor.Editor until it's done."""
+
+    def main(stdscr) -> None:
+        try:
+            curses.set_escdelay(25)
+        except AttributeError:
+            pass
+        curses.raw()
+        stdscr.keypad(True)
+        theme = Theme()
+        while not ed.done:
+            stdscr.erase()
+            h, w = stdscr.getmaxyx()
+            rows, cursor = ed.render(w, h)
+            for y, cells in enumerate(rows):
+                x = 0
+                for text, kind, highlight in cells:
+                    x = _put(stdscr, y, x, text, theme.attr(kind, highlight))
+            _finish(stdscr, cursor)
+            try:
+                key = _read_key(stdscr)
+            except curses.error:
+                continue
+            if key is None or key == curses.KEY_RESIZE:
+                continue
+            ed.handle(key)
+
+    curses.wrapper(main)

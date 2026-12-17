@@ -167,6 +167,9 @@ def _parser_argparser() -> argparse.ArgumentParser:
             "  ignore: --bogus, help\n"
             "\n"
             "examples:\n"
+            "  hptui parser --edit mytool        fix what hptui reads from mytool's help in a TUI, no TOML\n"
+            "                                    to type; saves straight to the installed parser\n"
+            "  hptui parser --edit mytool.toml   edit a parser file in the TUI (-o elsewhere.toml to save a copy)\n"
             "  hptui parser --init mytool        write mytool.toml listing what hptui finds, to correct\n"
             "  hptui parser --init mytool -o mytool.txt   a marker file with the help pasted in instead\n"
             "  hptui parser --check mytool.toml  show what the file gives, without installing it\n"
@@ -178,6 +181,9 @@ def _parser_argparser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument("-e", "--edit", nargs="+", metavar="PROGRAM",
+                        help="correct what hptui reads from PROGRAM's help in a TUI and save it as a .toml "
+                             "parser (installed, unless -o FILE); PROGRAM can also be a .toml file to edit")
     action.add_argument("-f", "--file", type=Path, metavar="FILE", help="check a parser file and install it")
     action.add_argument("--check", type=Path, metavar="FILE", help="show what a parser file gives, without installing it")
     action.add_argument("--init", nargs="+", metavar="PROGRAM",
@@ -187,7 +193,8 @@ def _parser_argparser() -> argparse.ArgumentParser:
     action.add_argument("--path", action="store_true", help="print the folder installed parsers live in")
     p.add_argument("--program", help='what the file is for, e.g. "mytool" or "git commit" '
                                      "(default: its program: line, else the usage line, else the file name)")
-    p.add_argument("-o", "--output", help="with --init: file to write (default: PROGRAM.toml here; - for stdout); "
+    p.add_argument("-o", "--output", help="with --edit: .toml file to save to instead of installing; "
+                                          "with --init: file to write (default: PROGRAM.toml here; - for stdout); "
                                           "a name ending in .txt gives a marker file")
     p.add_argument("--force", action="store_true", help="with --init: overwrite an existing file")
     return p
@@ -210,6 +217,8 @@ def parser_main(argv: list[str]) -> None:
         if path is None:
             raise SystemExit(f"hptui: no custom parser installed for {' '.join(args.remove)}")
         print(f"removed {path}")
+    elif args.edit:
+        _edit_parser(args.edit, args.output, words)
     elif args.init:
         out = args.output or "-".join([compat.program_name(args.init[0]), *args.init[1:]]) + custom.TOML
         markers = out.lower().endswith(custom.SUFFIX)
@@ -242,6 +251,48 @@ def parser_main(argv: list[str]) -> None:
         if args.file:
             _, dest, replaced = custom.install(source, words)
             print(f"{'replaced' if replaced else 'installed'} {dest}")
+
+
+def _edit_parser(what: list[str], output: str | None, words: list[str] | None) -> None:
+    """`hptui parser --edit`: the parser editor TUI."""
+    from . import parser_editor
+
+    source = Path(what[0]) if len(what) == 1 and what[0].lower().endswith(custom.TOML) else None
+    if source is not None and not source.is_file():
+        raise SystemExit(f"hptui: no such file: {source}")
+    if source is not None:
+        ov = custom.load_file(source, words)
+        names = ov.words
+    else:
+        names = words or [compat.program_name(what[0]), *what[1:]]
+        installed = custom.file_for(names, custom.TOML)
+        ov = custom.load_file(installed, names) if installed.is_file() else None
+    target = Path(output) if output else (source or custom.file_for(names, custom.TOML))
+    if target.suffix.lower() != custom.TOML:
+        raise SystemExit(f"hptui: the editor writes .toml parser files, not {target.name}")
+    notes = []
+    marker = custom.file_for(names, custom.SUFFIX)
+    if marker.is_file() and target.resolve() == custom.file_for(names, custom.TOML).resolve():
+        notes.append(f"{marker.name} is installed: saving replaces it with this .toml file")
+    help_text = ov.help if ov is not None and ov.help is not None else _page_help(names)
+    if not help_text.strip():
+        notes.append(f"`{' '.join(names)} --help` printed nothing: add entries with a")
+    ed = parser_editor.Editor(names, help_text, ov, target, note="; ".join(notes))
+    frontend = config.load()["frontend"]
+    if frontend == "curses" and not keys.AVAILABLE:
+        frontend = "textual"
+    if frontend == "textual":
+        from .textual_ui import run_editor
+    else:
+        from .curses_ui import run_editor
+    locale.setlocale(locale.LC_ALL, "")
+    _run_on_tty(lambda: run_editor(ed))
+    if ed.saved_path is None:
+        print("hptui: nothing saved", file=sys.stderr)
+    elif ed.installs:
+        print(f"saved {ed.saved_path}: `hptui {ed.name}` uses it now")
+    else:
+        print(f"saved {ed.saved_path}: install it with `hptui parser --file {ed.saved_path}`")
 
 
 def _quiet_help(program: str) -> str:
@@ -311,7 +362,7 @@ def _main() -> None:
     command = args.command or " ".join(quote(a) for a in args.program) or guess_command(text) or "command"
     options, subcommands, examples, positionals = custom.parse_page(text, history.program_of(command))
     if not options and not subcommands and not positionals:
-        hint = f" (teach hptui with `hptui parser --init {history.program_of(command)}`)"
+        hint = f" (teach hptui with `hptui parser --edit {history.program_of(command)}`)"
         raise SystemExit(f"hptui: no options or subcommands found in the help text{hint}")
     app = _run_on_tty(lambda: run(options, command, open_history=args.history, open_examples=args.examples,
                                   examples=examples, subcommands=subcommands, loader=load_subcommand_help,
